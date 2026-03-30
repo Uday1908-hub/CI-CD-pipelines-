@@ -1,0 +1,82 @@
+trigger:
+  branches:
+    include:
+      - main
+
+# Optional: Path filters
+# paths:
+#   include:
+#     - src/*
+#   exclude:
+#     - docs/*
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  buildConfiguration: 'Release'
+  artifactName: 'drop'
+
+stages:
+# =======================
+#  Stage 1: Build (CI)
+# =======================
+- stage: Build
+  displayName: "Build & Test"
+  jobs:
+    - job: BuildJob
+      displayName: "Restore, Build, Test"
+      steps:
+
+        - task: Checkout@1
+          displayName: "Checkout repository"
+
+        - task: UseDotNet@2
+          displayName: "Install .NET SDK"
+          inputs:
+            version: '8.0.x'
+
+        - script: |
+            dotnet restore
+          displayName: "Restore packages"
+
+        - script: |
+            dotnet build --configuration $(buildConfiguration)
+          displayName: "Build project"
+
+        - script: |
+            dotnet test --configuration $(buildConfiguration) --no-build --verbosity normal
+          displayName: "Run tests"
+
+        - task: PublishBuildArtifacts@1
+          displayName: "Publish build artifacts"
+          inputs:
+            PathtoPublish: '$(System.DefaultWorkingDirectory)'
+            ArtifactName: $(artifactName)
+            publishLocation: 'Container'
+
+# ==================================
+#  Stage 2: Deploy (CD Example)
+# ==================================
+- stage: Deploy
+  displayName: "Deploy to Dev"
+  dependsOn: Build
+  condition: succeeded()
+  jobs:
+    - deployment: DeployWeb
+      displayName: "Deploy Web App"
+      environment: "dev"
+      strategy:
+        runOnce:
+          deploy:
+            steps:
+
+              - download: current
+                artifact: $(artifactName)
+
+              - task: AzureWebApp@1
+                displayName: "Deploy to Azure App Service"
+                inputs:
+                  azureSubscription: "Your-Service-Connection"
+                  appName: "your-app-service-name"
+                  package: "$(Pipeline.Workspace)/drop/**/*.zip"
